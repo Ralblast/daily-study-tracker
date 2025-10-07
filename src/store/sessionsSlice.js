@@ -11,7 +11,10 @@ try {
     const savedState = localStorage.getItem('reduxState');
     if (savedState) {
         const parsedState = JSON.parse(savedState);
-        initialState.sessions = parsedState.sessions || [];
+        // THE FIX IS ON THIS LINE: We need to go deeper into the saved state object.
+        if (parsedState && parsedState.sessions && Array.isArray(parsedState.sessions.sessions)) {
+            initialState.sessions = parsedState.sessions.sessions;
+        }
     }
 } catch (e) {
     console.error("Could not load state from localStorage", e);
@@ -39,8 +42,6 @@ const sessionsSlice = createSlice({
     },
 });
 
-// Export the actions so our components can use them
 export const { addSession, deleteSession, updateSession, reorderSessions } = sessionsSlice.actions;
 
-// Export the reducer to be used in the store
 export default sessionsSlice.reducer;
