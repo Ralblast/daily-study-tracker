@@ -2,8 +2,8 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { AnimatePresence } from 'framer-motion';
-import { useSelector, useDispatch } from 'react-redux'; // <-- Import Redux hooks
-import { addSession as addSessionAction, deleteSession as deleteSessionAction, updateSession as updateSessionAction, reorderSessions as reorderSessionsAction } from './store/sessionsSlice'; // <-- Import Redux actions
+import { useSelector, useDispatch } from 'react-redux';
+import { addSession as addSessionAction, deleteSession as deleteSessionAction, updateSession as updateSessionAction, reorderSessions as reorderSessionsAction } from './store/sessionsSlice';
 
 import Header from './components/Header';
 import SessionForm from './components/SessionForm';
@@ -14,20 +14,38 @@ import CompletionAlert from './components/CompletionAlert';
 const ONE_SECOND_IN_MS = 1000;
 
 function App() {
-    // --- STATE MANAGEMENT ---
-    // The main sessions state is now managed by Redux
     const allSessions = useSelector(state => state.sessions.sessions);
     const dispatch = useDispatch();
 
-    // Local state for UI elements remains in the component
     const audioRef = useRef(null);
     const hasInteracted = useRef(false);
     const [completionAlert, setCompletionAlert] = useState(null);
     const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
     
-    useEffect(() => { audioRef.current = new Audio('/notification.mp3'); }, []);
+    useEffect(() => {
+        if (!('serviceWorker' in navigator)) {
+            console.error("Service Workers not supported.");
+            return;
+        }
 
-    // The localStorage logic is now handled by the Redux middleware, so we don't need the useEffect for it here.
+        const handleServiceWorkerMessage = (event) => {
+            const activeSession = allSessions.find(s => s.isActive);
+            if (!activeSession) return;
+            if (event.data && event.data.type === 'PAUSE_TIMER') handlePauseTimer(activeSession.id);
+            if (event.data && event.data.type === 'STOP_TIMER') handleResetTimer(activeSession.id);
+        };
+        
+        navigator.serviceWorker.register('/service-worker.js')
+            .then(registration => {
+                console.log('Service Worker registered successfully.');
+                navigator.serviceWorker.addEventListener('message', handleServiceWorkerMessage);
+            })
+            .catch(error => console.error('Service Worker registration failed:', error));
+
+        return () => navigator.serviceWorker.removeEventListener('message', handleServiceWorkerMessage);
+    }, [allSessions]);
+    
+    useEffect(() => { audioRef.current = new Audio('/notification.mp3'); }, []);
     
     useEffect(() => {
         const interval = setInterval(() => {
@@ -46,16 +64,36 @@ function App() {
         return () => clearInterval(interval);
     }, [allSessions, completionAlert]);
     
-    // --- REDUX-POWERED HANDLERS ---
-    // These functions now "dispatch actions" to the Redux store instead of setting local state.
+    const showStartNotification = useCallback(async (session) => {
+        if (!('Notification' in window) || !navigator.serviceWorker.ready) return;
+        
+        let permission = Notification.permission;
+        if (permission !== 'granted' && permission !== 'denied') {
+            permission = await Notification.requestPermission();
+        }
+        if (permission === 'granted') {
+            navigator.serviceWorker.ready.then(registration => {
+                registration.active.postMessage({ action: 'show-start-notification', session });
+            });
+        }
+    }, []);
+
+    const closeNotification = useCallback(() => {
+        if ('serviceWorker' in navigator && navigator.serviceWorker.ready) {
+            navigator.serviceWorker.ready.then(registration => {
+                registration.active.postMessage({ action: 'close-notification' });
+            });
+        }
+    }, []);
 
     const updateSession = useCallback((id, properties) => {
         dispatch(updateSessionAction({ id, properties }));
     }, [dispatch]);
 
     const handleCompleteSession = useCallback((id) => {
+        closeNotification();
         updateSession(id, { completed: true, isActive: false, remainingSeconds: 0 });
-    }, [updateSession]);
+    }, [updateSession, closeNotification]);
 
     const handleAcknowledgeCompletion = useCallback(() => {
         if (audioRef.current) {
@@ -69,7 +107,15 @@ function App() {
         }
     }, [completionAlert, handleCompleteSession]);
 
-    const primeAudio = useCallback(() => { /* ... no changes ... */ }, []);
+    const primeAudio = useCallback(() => {
+        if (!hasInteracted.current && audioRef.current) {
+            audioRef.current.play().then(() => {
+                audioRef.current.pause();
+                audioRef.current.currentTime = 0;
+            }).catch(e => {});
+            hasInteracted.current = true;
+        }
+    }, []);
 
     const addSession = useCallback((session) => {
         const newSession = { ...session, id: Date.now(), completed: false, isActive: false, timerEndTime: null, remainingSeconds: session.duration * 60 };
@@ -77,36 +123,62 @@ function App() {
     }, [dispatch]);
     
     const deleteSession = useCallback((id) => {
+        closeNotification();
         dispatch(deleteSessionAction({ id }));
-    }, [dispatch]);
+    }, [dispatch, closeNotification]);
 
     const handleStartTimer = useCallback((id) => {
         primeAudio(); 
         const session = allSessions.find(s => s.id === id);
         if (!session) return;
+        showStartNotification(session);
         const endTime = Date.now() + session.remainingSeconds * ONE_SECOND_IN_MS;
         updateSession(id, { isActive: true, timerEndTime: endTime });
-    }, [allSessions, primeAudio, updateSession]);
+    }, [allSessions, primeAudio, updateSession, showStartNotification]);
 
-    const handlePauseTimer = useCallback((id) => { /* ... no changes ... */ }, [allSessions, updateSession]);
-    const handleResetTimer = useCallback((id) => { /* ... no changes ... */ }, [allSessions, updateSession]);
-    const handleSaveEdit = useCallback((id, newSubject, newDuration) => { /* ... no changes ... */ }, [allSessions, updateSession]);
+    const handlePauseTimer = useCallback((id) => {
+        closeNotification();
+        const session = allSessions.find(s => s.id === id);
+        if (!session || !session.timerEndTime) return;
+        const remaining = Math.round((session.timerEndTime - Date.now()) / ONE_SECOND_IN_MS);
+        updateSession(id, { isActive: false, timerEndTime: null, remainingSeconds: remaining > 0 ? remaining : 0 });
+    }, [allSessions, updateSession, closeNotification]);
+    
+    const handleResetTimer = useCallback((id) => {
+        closeNotification();
+        const session = allSessions.find(s => s.id === id);
+        if (!session) return;
+        updateSession(id, { isActive: false, timerEndTime: null, remainingSeconds: session.duration * 60, completed: false });
+    }, [allSessions, updateSession, closeNotification]);
+    
+    const handleSaveEdit = useCallback((id, newSubject, newDuration) => {
+        const session = allSessions.find(s => s.id === id);
+        if (!session) return;
+        const updates = { subject: newSubject };
+        if (session.duration !== newDuration) {
+            updates.duration = newDuration;
+            updates.remainingSeconds = newDuration * 60;
+            updates.isActive = false;
+            updates.timerEndTime = null;
+            updates.completed = false;
+        }
+        updateSession(id, updates);
+    }, [allSessions, updateSession]);
 
     const handleMoveTask = useCallback((id, direction) => {
-        let currentSessions = allSessions.filter(s => s.date === selectedDate && !s.completed);
-        const taskIndex = currentSessions.findIndex(s => s.id === id);
+        let dailyIncomplete = allSessions.filter(s => s.date === selectedDate && !s.completed);
+        const taskIndex = dailyIncomplete.findIndex(s => s.id === id);
         if (taskIndex === -1) return;
         if (direction === 'up' && taskIndex > 0) {
-            [currentSessions[taskIndex], currentSessions[taskIndex - 1]] = [currentSessions[taskIndex - 1], currentSessions[taskIndex]];
+            [dailyIncomplete[taskIndex], dailyIncomplete[taskIndex - 1]] = [dailyIncomplete[taskIndex - 1], dailyIncomplete[taskIndex]];
         }
-        if (direction === 'down' && taskIndex < currentSessions.length - 1) {
-            [currentSessions[taskIndex], currentSessions[taskIndex + 1]] = [currentSessions[taskIndex + 1], currentSessions[taskIndex]];
+        if (direction === 'down' && taskIndex < dailyIncomplete.length - 1) {
+            [dailyIncomplete[taskIndex], dailyIncomplete[taskIndex + 1]] = [dailyIncomplete[taskIndex + 1], dailyIncomplete[taskIndex]];
         }
         const otherSessions = allSessions.filter(s => s.date !== selectedDate || s.completed);
-        dispatch(reorderSessionsAction([...otherSessions, ...currentSessions]));
+        dispatch(reorderSessionsAction([...otherSessions, ...dailyIncomplete]));
     }, [allSessions, selectedDate, dispatch]);
 
-    // --- Data selection for the current view ---
     const sessionsForSelectedDate = useMemo(() => allSessions.filter(session => session.date === selectedDate), [allSessions, selectedDate]);
     const incompleteSessions = useMemo(() => sessionsForSelectedDate.filter(s => !s.completed), [sessionsForSelectedDate]);
     const completedSessions = useMemo(() => sessionsForSelectedDate.filter(s => s.completed), [sessionsForSelectedDate]);
