@@ -1,4 +1,3 @@
-// src/App.jsx
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { AnimatePresence } from 'framer-motion';

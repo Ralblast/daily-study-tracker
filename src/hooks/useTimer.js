@@ -3,11 +3,7 @@ import PropTypes from 'prop-types';
 
 const ONE_SECOND_IN_MS = 1000;
 
-/**
- * A custom hook to manage the countdown logic for a study session.
- * @param {object} session - The full session object.
- * @returns {object} An object containing the raw timeLeft and the formatted time string.
- */
+
 export const useTimer = (session) => {
     const [timeLeft, setTimeLeft] = useState(session.remainingSeconds);
 

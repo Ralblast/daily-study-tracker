@@ -1,4 +1,3 @@
-// public/service-worker.js
 
 self.addEventListener('message', event => {
     const data = event.data;

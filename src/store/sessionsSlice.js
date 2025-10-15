@@ -1,4 +1,3 @@
-// src/store/sessionsSlice.js
 
 import { createSlice } from '@reduxjs/toolkit';
 
@@ -6,12 +5,11 @@ const initialState = {
     sessions: [],
 };
 
-// Load state from localStorage if it exists
 try {
     const savedState = localStorage.getItem('reduxState');
     if (savedState) {
         const parsedState = JSON.parse(savedState);
-        // THE FIX IS ON THIS LINE: We need to go deeper into the saved state object.
+   
         if (parsedState && parsedState.sessions && Array.isArray(parsedState.sessions.sessions)) {
             initialState.sessions = parsedState.sessions.sessions;
         }

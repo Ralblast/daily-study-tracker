@@ -1,9 +1,7 @@
-// src/store/store.js
 
 import { configureStore } from '@reduxjs/toolkit';
 import sessionsReducer from './sessionsSlice';
 
-// Middleware to save state to localStorage
 const localStorageMiddleware = store => next => action => {
     const result = next(action);
     try {

@@ -8,13 +8,13 @@ import { motion, AnimatePresence } from 'framer-motion';
 function Summary({ sessions }) {
     const [isSummaryVisible, setIsSummaryVisible] = useState(true);
 
-    // --- THIS LOGIC WAS MISSING ---
+
     const summaryData = sessions.reduce((acc, session) => {
         acc[session.subject] = (acc[session.subject] || 0) + session.duration;
         return acc;
     }, {});
     const totalMinutes = Object.values(summaryData).reduce((sum, mins) => sum + mins, 0);
-    // --- END OF MISSING LOGIC ---
+    
 
     if (totalMinutes === 0) {
         return null;

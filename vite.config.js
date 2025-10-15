@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'       // handles React JSX + fast refresh
-import tailwindcss from '@tailwindcss/vite'   // handles Tailwind + PostCSS + autoprefixer
+import react from '@vitejs/plugin-react'       
+import tailwindcss from '@tailwindcss/vite'  
 
 export default defineConfig({
   plugins: [
